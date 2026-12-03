@@ -12,6 +12,8 @@ import {
   Filter,
   Send,
   X,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CommissionService } from '../../../services/commission.service';
@@ -515,6 +517,7 @@ export default function SellerCommissionsPage() {
                     <th className="p-4 md:p-5">Fecha de Pago</th>
                     <th className="p-4 md:p-5">Referencia / Comprobante</th>
                     <th className="p-4 md:p-5">Comisiones Incluidas</th>
+                    <th className="p-4 md:p-5">Comprobante PDF</th>
                     <th className="p-4 md:p-5">Estado</th>
                     <th className="p-4 md:p-5 text-right">Monto Transferido</th>
                   </tr>
@@ -552,6 +555,23 @@ export default function SellerCommissionsPage() {
                         {payout.commissions_count === 1
                           ? 'operación liquidada'
                           : 'operaciones liquidadas'}
+                      </td>
+
+                      <td className="p-4 md:p-5">
+                        {payout.document_url ? (
+                          <a
+                            href={payout.document_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#5B50D6] border border-indigo-200 text-xs font-bold transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Ver Comprobante
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : (
+                          <span className="text-xs text-slate-400">Sin adjunto</span>
+                        )}
                       </td>
 
                       <td className="p-4 md:p-5">

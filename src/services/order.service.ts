@@ -3,6 +3,11 @@ import type {
   ManageableOrdersQuery,
   ManageableOrdersResponse,
   OrderStatus,
+  ShipmentsQuery,
+  ShipmentsResponse,
+  UpdateShipmentSchedulePayload,
+  DeliverySchedule,
+  ShipmentLogisticsStatus,
 } from '../types/order';
 
 export const OrderService = {
@@ -52,6 +57,50 @@ export const OrderService = {
     message: string;
   }> => {
     const response = await apiClient.post(`orders/${orderId}/shipping-issue`, { reason });
+    return response.data;
+  },
+
+  getHomeDeliveryShipments: async (
+    params: ShipmentsQuery = {}
+  ): Promise<ShipmentsResponse> => {
+    const cleanParams: Record<string, string | boolean> = {};
+
+    if (params.logistics_status && params.logistics_status !== 'ALL') {
+      cleanParams.logistics_status = params.logistics_status;
+    }
+    if (params.zone && params.zone.trim() !== '') {
+      cleanParams.zone = params.zone.trim();
+    }
+    if (params.scheduled_date && params.scheduled_date.trim() !== '') {
+      cleanParams.scheduled_date = params.scheduled_date.trim();
+    }
+    if (params.search && params.search.trim() !== '') {
+      cleanParams.search = params.search.trim();
+    }
+    if (params.include_unpaid) {
+      cleanParams.include_unpaid = true;
+    }
+
+    const response = await apiClient.get<ShipmentsResponse>('orders/shipments', {
+      params: cleanParams,
+    });
+    return response.data;
+  },
+
+  updateShipmentSchedule: async (
+    orderId: string,
+    payload: UpdateShipmentSchedulePayload
+  ): Promise<{
+    success: boolean;
+    message: string;
+    data: {
+      id: string;
+      order_status: OrderStatus;
+      logistics_status: ShipmentLogisticsStatus;
+      delivery_schedule: DeliverySchedule;
+    };
+  }> => {
+    const response = await apiClient.patch(`orders/${orderId}/shipment-schedule`, payload);
     return response.data;
   },
 };

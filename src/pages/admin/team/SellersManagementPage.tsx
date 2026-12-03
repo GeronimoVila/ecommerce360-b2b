@@ -13,6 +13,8 @@ import {
   Check,
   Copy,
   KeyRound,
+  Clock,
+  Save,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -20,10 +22,24 @@ import {
   type CreateSellerPayload,
   type UpdateUserPayload,
 } from '../../../services/user.service';
+import {
+  SettingsService,
+  type SellerScheduleConfig,
+} from '../../../services/settings.service';
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'SUSPENDED';
 type CbuFilter = 'ALL' | 'WITH_CBU' | 'MISSING_CBU';
 type SortOption = 'NAME_ASC' | 'NAME_DESC' | 'NEWEST';
+
+const WEEKDAYS = [
+  { value: 1, short: 'Lun', full: 'Lunes' },
+  { value: 2, short: 'Mar', full: 'Martes' },
+  { value: 3, short: 'Mié', full: 'Miércoles' },
+  { value: 4, short: 'Jue', full: 'Jueves' },
+  { value: 5, short: 'Vie', full: 'Viernes' },
+  { value: 6, short: 'Sáb', full: 'Sábado' },
+  { value: 0, short: 'Dom', full: 'Domingo' },
+];
 
 const getInitials = (firstName?: string, lastName?: string) => {
   const first = firstName ? firstName.charAt(0) : '';
@@ -44,6 +60,17 @@ export const SellersManagementPage = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [scheduleConfig, setScheduleConfig] = useState<SellerScheduleConfig>({
+    enabled: false,
+    timezone: 'America/Argentina/Buenos_Aires',
+    days: [1, 2, 3, 4, 5, 6],
+    start_time: '08:30',
+    end_time: '20:30',
+  });
+  const [isAllowedNow, setIsAllowedNow] = useState<boolean>(true);
+  const [isLoadingSchedule, setIsLoadingSchedule] = useState(true);
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -90,9 +117,58 @@ export const SellersManagementPage = () => {
     }
   };
 
+  const fetchSchedule = async () => {
+    setIsLoadingSchedule(true);
+    try {
+      const evalData = await SettingsService.getSellerSchedule();
+      setScheduleConfig(evalData.config);
+      setIsAllowedNow(evalData.is_allowed_now);
+    } catch (error) {
+      console.error('[SellersManagementPage] Error al obtener horario operativo:', error);
+    } finally {
+      setIsLoadingSchedule(false);
+    }
+  };
+
   useEffect(() => {
     fetchSellers();
+    fetchSchedule();
   }, []);
+
+  const handleToggleDay = (dayValue: number) => {
+    setScheduleConfig((prev) => {
+      const exists = prev.days.includes(dayValue);
+      const nextDays = exists
+        ? prev.days.filter((d) => d !== dayValue)
+        : [...prev.days, dayValue];
+      return { ...prev, days: nextDays };
+    });
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (scheduleConfig.enabled && scheduleConfig.days.length === 0) {
+      toast.warning('Seleccioná al menos un día de la semana o desactivá la restricción.');
+      return;
+    }
+
+    setIsSavingSchedule(true);
+    try {
+      const updated = await SettingsService.updateSellerSchedule({
+        enabled: scheduleConfig.enabled,
+        days: scheduleConfig.days,
+        start_time: scheduleConfig.start_time,
+        end_time: scheduleConfig.end_time,
+      });
+      setScheduleConfig(updated.config);
+      setIsAllowedNow(updated.is_allowed_now);
+      toast.success(updated.message || 'Horario operativo actualizado.');
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'No se pudo guardar el horario operativo.');
+    } finally {
+      setIsSavingSchedule(false);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -278,7 +354,6 @@ export const SellersManagementPage = () => {
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 bg-[#F8FAFC] min-h-full font-sans text-slate-900">
-      
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-[#5B50D6] flex items-center justify-center shrink-0">
@@ -289,7 +364,7 @@ export const SellersManagementPage = () => {
               Equipo de Ventas
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Gestión de vendedores, perfiles comerciales y datos de cobro.
+              Gestión de vendedores, perfiles comerciales, horarios operativos y datos de cobro.
             </p>
           </div>
         </div>
@@ -300,6 +375,165 @@ export const SellersManagementPage = () => {
           <UserPlus className="w-4 h-4" /> Nuevo Vendedor
         </button>
       </div>
+
+      <form
+        onSubmit={handleSaveSchedule}
+        className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-6 space-y-4"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                scheduleConfig.enabled
+                  ? 'bg-indigo-50 text-[#5B50D6]'
+                  : 'bg-slate-100 text-slate-400'
+              }`}
+            >
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Horario Operativo de Vendedores
+                </h2>
+                {!isLoadingSchedule && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      !scheduleConfig.enabled
+                        ? 'bg-slate-100 text-slate-600 border-slate-200'
+                        : isAllowedNow
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        !scheduleConfig.enabled
+                          ? 'bg-slate-400'
+                          : isAllowedNow
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-500'
+                      }`}
+                    />
+                    {!scheduleConfig.enabled
+                      ? 'Sin restricción (24/7)'
+                      : isAllowedNow
+                      ? 'En horario operativo ahora'
+                      : 'Fuera de horario ahora'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Fuera de esta franja los vendedores pueden ingresar y consultar sus ventas, pero no crear nuevos pedidos/presupuestos.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-3 cursor-pointer select-none self-start md:self-center">
+            <span className="text-xs font-bold text-slate-700">
+              {scheduleConfig.enabled ? 'Limitador Activo' : 'Limitador Desactivado'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={scheduleConfig.enabled}
+              onClick={() =>
+                setScheduleConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                scheduleConfig.enabled ? 'bg-[#5B50D6]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-sm ${
+                  scheduleConfig.enabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </label>
+        </div>
+
+        <div
+          className={`pt-4 border-t border-slate-100 flex flex-col lg:flex-row lg:items-end justify-between gap-4 transition-opacity ${
+            scheduleConfig.enabled ? 'opacity-100' : 'opacity-60'
+          }`}
+        >
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              Días habilitados
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {WEEKDAYS.map((day) => {
+                const active = scheduleConfig.days.includes(day.value);
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    onClick={() => handleToggleDay(day.value)}
+                    title={day.full}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      active
+                        ? 'bg-[#5B50D6] text-white border-[#5B50D6] shadow-sm'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {day.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor="schedule-start"
+                className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5"
+              >
+                Apertura (AR)
+              </label>
+              <input
+                id="schedule-start"
+                type="time"
+                required
+                value={scheduleConfig.start_time}
+                onChange={(e) =>
+                  setScheduleConfig((prev) => ({ ...prev, start_time: e.target.value }))
+                }
+                className="px-3.5 py-2 text-sm font-mono font-bold border border-slate-200 rounded-xl bg-white text-slate-900 focus:ring-2 focus:ring-[#5B50D6]/20 focus:border-[#5B50D6] outline-none shadow-sm"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="schedule-end"
+                className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5"
+              >
+                Cierre (AR)
+              </label>
+              <input
+                id="schedule-end"
+                type="time"
+                required
+                value={scheduleConfig.end_time}
+                onChange={(e) =>
+                  setScheduleConfig((prev) => ({ ...prev, end_time: e.target.value }))
+                }
+                className="px-3.5 py-2 text-sm font-mono font-bold border border-slate-200 rounded-xl bg-white text-slate-900 focus:ring-2 focus:ring-[#5B50D6]/20 focus:border-[#5B50D6] outline-none shadow-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSavingSchedule || isLoadingSchedule}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#1A1D27] hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <Save className="w-4 h-4" />
+              {isSavingSchedule ? 'Guardando...' : 'Guardar Horario'}
+            </button>
+          </div>
+        </div>
+      </form>
 
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-64">

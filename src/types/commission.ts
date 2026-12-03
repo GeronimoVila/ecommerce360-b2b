@@ -17,6 +17,7 @@ export interface LiquidatePayload {
   seller_id: string;
   transaction_ref: string;
   commission_ids: string[];
+  document_url?: string;
 }
 
 export interface PayoutHistory {
@@ -25,6 +26,7 @@ export interface PayoutHistory {
   seller_name: string;
   total_amount: number;
   transaction_ref: string;
+  document_url?: string | null;
   status: string;
   created_at: string;
 }
@@ -68,6 +70,7 @@ export interface MyPayoutItem {
   id: string;
   total_amount: number;
   transaction_ref: string;
+  document_url?: string | null;
   status: string;
   commissions_count: number;
   created_at: string;

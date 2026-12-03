@@ -1,28 +1,44 @@
-import React, { useState } from 'react';
-import { X, CheckCircle2, Receipt } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, CheckCircle2, Receipt, FileText } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (transactionRef: string) => Promise<void>;
+  onConfirm: (transactionRef: string, pdfFile: File | null) => Promise<void>;
   sellerId: string;
   totalAmount: number;
 }
 
-export const LiquidateModal: React.FC<Props> = ({ isOpen, onClose, onConfirm, sellerId, totalAmount }) => {
+export const LiquidateModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  sellerId,
+  totalAmount,
+}) => {
   const [transactionRef, setTransactionRef] = useState('');
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setTransactionRef('');
+      setPdfFile(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!transactionRef.trim()) return;
-    
+
     setIsLoading(true);
     try {
-      await onConfirm(transactionRef);
+      await onConfirm(transactionRef.trim(), pdfFile);
       setTransactionRef('');
+      setPdfFile(null);
     } finally {
       setIsLoading(false);
     }
@@ -31,7 +47,6 @@ export const LiquidateModal: React.FC<Props> = ({ isOpen, onClose, onConfirm, se
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm font-sans">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200">
-        
         <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50/70">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-[#5B50D6] flex items-center justify-center">
@@ -39,8 +54,8 @@ export const LiquidateModal: React.FC<Props> = ({ isOpen, onClose, onConfirm, se
             </div>
             <h3 className="font-bold text-base text-slate-900">Liquidar Comisiones</h3>
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             disabled={isLoading}
             className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
           >
@@ -49,7 +64,6 @@ export const LiquidateModal: React.FC<Props> = ({ isOpen, onClose, onConfirm, se
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-5 text-center">
             <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
               Monto Neto a Transferir
@@ -78,6 +92,38 @@ export const LiquidateModal: React.FC<Props> = ({ isOpen, onClose, onConfirm, se
             <p className="text-xs text-slate-400 mt-1.5">
               Ingresa el código de comprobante generado por el banco para futuras auditorías.
             </p>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+              Comprobante de Transferencia PDF (Opcional, máx. 10 MB)
+            </label>
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              disabled={isLoading}
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                if (file && file.type !== 'application/pdf') {
+                  toast.error('Solo se admiten archivos PDF.');
+                  e.target.value = '';
+                  return;
+                }
+                if (file && file.size > 10 * 1024 * 1024) {
+                  toast.error('El archivo PDF no debe superar los 10 MB.');
+                  e.target.value = '';
+                  return;
+                }
+                setPdfFile(file);
+              }}
+              className="w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-[#5B50D6] hover:file:bg-indigo-100 border border-slate-200 rounded-xl p-1 bg-white disabled:opacity-50"
+            />
+            {pdfFile && (
+              <p className="text-xs text-emerald-700 font-semibold mt-1.5 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{pdfFile.name}</span>
+              </p>
+            )}
           </div>
 
           <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-100">

@@ -1,5 +1,13 @@
+import axios from 'axios';
 import { apiClient } from './apiClient';
-import type { GroupedCommission, LiquidatePayload, PayoutHistory, CommissionStatus, MyCommissionsResponse, MyPayoutItem } from '../types/commission';
+import type {
+  GroupedCommission,
+  LiquidatePayload,
+  PayoutHistory,
+  CommissionStatus,
+  MyCommissionsResponse,
+  MyPayoutItem,
+} from '../types/commission';
 
 export const CommissionService = {
   getAvailable: async (): Promise<GroupedCommission[]> => {
@@ -10,6 +18,28 @@ export const CommissionService = {
   liquidate: async (payload: LiquidatePayload): Promise<any> => {
     const response = await apiClient.post('/commissions/liquidate', payload);
     return response.data;
+  },
+
+  uploadDocument: async (payoutId: string, file: File): Promise<string> => {
+    const presignRes = await apiClient.post<{
+      uploadUrl: string;
+      publicUrl: string;
+    }>(`/commissions/payouts/${payoutId}/document/presign`, {
+      contentType: file.type || 'application/pdf',
+      fileSize: file.size,
+    });
+
+    await axios.put(presignRes.data.uploadUrl, file, {
+      headers: {
+        'Content-Type': 'application/pdf',
+      },
+    });
+
+    await apiClient.patch(`/commissions/payouts/${payoutId}/document`, {
+      document_url: presignRes.data.publicUrl,
+    });
+
+    return presignRes.data.publicUrl;
   },
 
   getPayouts: async (): Promise<PayoutHistory[]> => {

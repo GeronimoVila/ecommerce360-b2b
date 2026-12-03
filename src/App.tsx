@@ -21,6 +21,8 @@ const CommissionsPage = lazy(() => import('./components/admin/financial/Commissi
 const CategoriesPage = lazy(() => import('./pages/admin/catalog/CategoriesPage').then(m => ({ default: m.CategoriesPage })));
 const SellerCommissionsPage = lazy(() => import('./pages/seller/commissions/SellerCommissionsPage'));
 const SalesManagementPage = lazy(() => import('./pages/orders/SalesManagementPage').then((m) => ({ default: m.SalesManagementPage })));
+const ShipmentsPage = lazy(() => import('./pages/admin/shipments/ShipmentsPage').then((m) => ({ default: m.ShipmentsPage })));
+const SuppliersManagementPage = lazy(() => import('./pages/admin/suppliers/SuppliersManagementPage').then((m) => ({ default: m.SuppliersManagementPage,})));
 
 function App() {
   const { checkSession, isCheckingAuth } = useAuthStore();
@@ -61,6 +63,7 @@ function App() {
               <Route element={<PortalLayout />}>
                 <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
                 <Route path="/admin/sales" element={<SalesManagementPage />} />
+                <Route path="/admin/shipments" element={<ShipmentsPage />} />
                 <Route path="/admin/catalog" element={<CatalogPage />} />
                 <Route path="/admin/catalog/new" element={<ProductFormPage />} />
                 <Route path="/admin/catalog/edit/:id" element={<ProductFormPage />} />
@@ -72,6 +75,7 @@ function App() {
                 <Route path="/admin/commissions" element={<CommissionsPage />} />
                 <Route path="/admin/categories" element={<CategoriesPage />} />
                 <Route path="/admin/storefront" element={<StorefrontSettingsPage />} />
+                <Route path="/admin/suppliers" element={<SuppliersManagementPage />} />
               </Route>
             </Route>
 

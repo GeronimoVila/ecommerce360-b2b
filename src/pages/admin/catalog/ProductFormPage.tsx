@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, DollarSign, Percent, BarChart3, AlertCircle } from 'lucide-react';
 import { ProductService } from '../../../services/product.service';
+import { CategoryService } from '../../../services/category.service';
 import { MediaService } from '../../../services/media.service';
 import { CategoryCascader } from '../../../components/admin/catalog/CategoryCascader';
 import { ProductImageUploader } from '../../../components/admin/catalog/ProductImageUploader';
 import { ProductSpecsEditor } from '../../../components/admin/catalog/ProductSpecsEditor';
 import type { ProductImage, TechnicalSpecItem } from '../../../types/product';
+import type { CategoryAttribute } from '../../../types/category';
 
 interface FieldErrors {
   sku?: string;
@@ -14,18 +16,36 @@ interface FieldErrors {
   general?: string;
 }
 
-const computeFinalPrice = (cost: number, vat: number, margin: number): number => {
-  const costWithVat = cost * (1 + vat / 100);
-  const rawFinal = costWithVat * (1 + margin / 100);
+const computeFinalPrice = (
+  cost: number,
+  taxRate: number,
+  margin: number,
+  commission: number
+): number => {
+  const costWithTax = cost * (1 + taxRate / 100);
+  const priceWithMargin = costWithTax * (1 + margin / 100);
+  const rawFinal = priceWithMargin * (1 + commission / 100);
   return Math.round(rawFinal * 100) / 100;
 };
 
-const computeMarginFromFinalPrice = (cost: number, vat: number, finalPrice: number): number => {
-  const costWithVat = cost * (1 + vat / 100);
-  if (costWithVat <= 0) return 0;
-  const rawMargin = (finalPrice / costWithVat - 1) * 100;
+const computeMarginFromFinalPrice = (
+  cost: number,
+  taxRate: number,
+  commission: number,
+  finalPrice: number
+): number => {
+  const costWithTaxAndCommission = cost * (1 + taxRate / 100) * (1 + commission / 100);
+  if (costWithTaxAndCommission <= 0) return 0;
+  const rawMargin = (finalPrice / costWithTaxAndCommission - 1) * 100;
   return Number(rawMargin.toFixed(6));
 };
+
+const normalize = (v?: string) =>
+  String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 
 export const ProductFormPage = () => {
   const { id } = useParams();
@@ -45,6 +65,9 @@ export const ProductFormPage = () => {
   });
 
   const [technicalSpecs, setTechnicalSpecs] = useState<TechnicalSpecItem[]>([]);
+  const [categoryAttributes, setCategoryAttributes] = useState<CategoryAttribute[]>([]);
+  const [isLoadingAttributes, setIsLoadingAttributes] = useState(false);
+
   const [finalPriceInput, setFinalPriceInput] = useState<number | ''>(0);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [images, setImages] = useState<ProductImage[]>([]);
@@ -63,8 +86,9 @@ export const ProductFormPage = () => {
       ProductService.getById(id)
         .then((product: any) => {
           const cost = Number(product.purchase_cost ?? 0);
-          const vat = Number(product.vat_rate ?? 21);
+          const tax = Number(product.vat_rate ?? 21);
           const margin = Number(product.profit_margin ?? 0);
+          const commission = Number(product.commission_rate ?? 0);
 
           setFormData({
             sku: product.sku || '',
@@ -72,14 +96,14 @@ export const ProductFormPage = () => {
             description: product.description || '',
             category_id: product.category_id || product.category?.id || '',
             purchase_cost: cost,
-            vat_rate: vat,
+            vat_rate: tax,
             profit_margin: margin,
             physical_stock: Number(product.physical_stock ?? 0),
-            commission_rate: Number(product.commission_rate ?? 0),
+            commission_rate: commission,
           });
 
           setTechnicalSpecs(Array.isArray(product.technical_specs) ? product.technical_specs : []);
-          setFinalPriceInput(computeFinalPrice(cost, vat, margin));
+          setFinalPriceInput(computeFinalPrice(cost, tax, margin, commission));
 
           const existingImages: ProductImage[] = Array.isArray(product.images) ? product.images : [];
           setImages(existingImages);
@@ -94,6 +118,31 @@ export const ProductFormPage = () => {
         .finally(() => setIsLoadingProduct(false));
     }
   }, [id, isEditMode]);
+
+  useEffect(() => {
+    const catId = formData.category_id;
+    if (!catId) {
+      setCategoryAttributes([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingAttributes(true);
+    CategoryService.getAttributes(catId)
+      .then((attrs) => {
+        if (!cancelled) setCategoryAttributes(attrs);
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryAttributes([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAttributes(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.category_id]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
@@ -110,11 +159,17 @@ export const ProductFormPage = () => {
         [name]: parsedValue,
       };
 
-      if (name === 'purchase_cost' || name === 'vat_rate' || name === 'profit_margin') {
+      if (
+        name === 'purchase_cost' ||
+        name === 'vat_rate' ||
+        name === 'profit_margin' ||
+        name === 'commission_rate'
+      ) {
         const cost = Number(updated.purchase_cost) || 0;
-        const vat = Number(updated.vat_rate) || 0;
+        const tax = Number(updated.vat_rate) || 0;
         const margin = Number(updated.profit_margin) || 0;
-        setFinalPriceInput(computeFinalPrice(cost, vat, margin));
+        const commission = Number(updated.commission_rate) || 0;
+        setFinalPriceInput(computeFinalPrice(cost, tax, margin, commission));
       }
 
       return updated;
@@ -135,8 +190,9 @@ export const ProductFormPage = () => {
     setFinalPriceInput(numericFinalPrice);
 
     const cost = Number(formData.purchase_cost) || 0;
-    const vat = Number(formData.vat_rate) || 0;
-    const equivalentMargin = computeMarginFromFinalPrice(cost, vat, numericFinalPrice);
+    const tax = Number(formData.vat_rate) || 0;
+    const commission = Number(formData.commission_rate) || 0;
+    const equivalentMargin = computeMarginFromFinalPrice(cost, tax, commission, numericFinalPrice);
 
     setFormData((prev: any) => ({
       ...prev,
@@ -157,16 +213,35 @@ export const ProductFormPage = () => {
       errors.general = 'Debes seleccionar una subcategoría final (hoja) válida.';
     }
 
-    const cost = Number(formData.purchase_cost) || 0;
-    const vat = Number(formData.vat_rate) || 0;
-    const costWithVat = cost * (1 + vat / 100);
+    if (!errors.general) {
+      for (const attr of categoryAttributes) {
+        if (!attr.is_required) continue;
+        const matched = technicalSpecs.find(
+          (s) =>
+            (s.attr_key && normalize(s.attr_key) === normalize(attr.key)) ||
+            normalize(s.key) === normalize(attr.name) ||
+            normalize(s.key) === normalize(attr.key)
+        );
+        if (!matched || !matched.value.trim()) {
+          errors.general = `El atributo "${attr.name}" es obligatorio para la categoría seleccionada.`;
+          break;
+        }
+      }
+    }
 
-    if (finalPriceInput === '' || Number(finalPriceInput) < 0) {
-      errors.general = 'El precio final no puede estar vacío ni ser negativo.';
-    } else if (costWithVat > 0 && Number(finalPriceInput) < Math.round(costWithVat * 100) / 100) {
-      errors.general = `El precio final ($${Number(finalPriceInput).toFixed(2)}) no puede ser menor al costo con IVA ($${costWithVat.toFixed(2)}).`;
-    } else if (costWithVat === 0 && Number(finalPriceInput) > 0) {
-      errors.general = 'Debes ingresar un Costo de Compra mayor a $0 para calcular el margen equivalente.';
+    const cost = Number(formData.purchase_cost) || 0;
+    const tax = Number(formData.vat_rate) || 0;
+    const commission = Number(formData.commission_rate) || 0;
+    const minimumFloorPrice = cost * (1 + tax / 100) * (1 + commission / 100);
+
+    if (!errors.general) {
+      if (finalPriceInput === '' || Number(finalPriceInput) < 0) {
+        errors.general = 'El precio final no puede estar vacío ni ser negativo.';
+      } else if (minimumFloorPrice > 0 && Number(finalPriceInput) < Math.round(minimumFloorPrice * 100) / 100) {
+        errors.general = `El precio final ($${Number(finalPriceInput).toFixed(2)}) no puede ser menor al costo con impuestos y comisión ($${minimumFloorPrice.toFixed(2)}).`;
+      } else if (minimumFloorPrice === 0 && Number(finalPriceInput) > 0) {
+        errors.general = 'Debes ingresar un Costo de Compra mayor a $0 para calcular el margen equivalente.';
+      }
     }
 
     const numericFields = ['purchase_cost', 'vat_rate', 'profit_margin', 'commission_rate', 'physical_stock'];
@@ -212,7 +287,11 @@ export const ProductFormPage = () => {
       name: formData.name.trim(),
       description: formData.description?.trim() || null,
       technical_specs: technicalSpecs
-        .map((s) => ({ key: s.key.trim(), value: s.value.trim() }))
+        .map((s) => ({
+          key: s.key.trim(),
+          ...(s.attr_key ? { attr_key: s.attr_key.trim() } : {}),
+          value: s.value.trim(),
+        }))
         .filter((s) => s.key && s.value),
       category_id: formData.category_id,
       purchase_cost: Number(formData.purchase_cost),
@@ -269,7 +348,14 @@ export const ProductFormPage = () => {
   }
 
   const isSubmitDisabled = isSubmitting || isUploadingImages || isCanceling || !isCategoryLeaf;
-  const costWithVatPreview = (Number(formData.purchase_cost) || 0) * (1 + (Number(formData.vat_rate) || 0) / 100);
+  const cost = Number(formData.purchase_cost) || 0;
+  const tax = Number(formData.vat_rate) || 0;
+  const margin = Number(formData.profit_margin) || 0;
+  const commission = Number(formData.commission_rate) || 0;
+
+  const costWithTaxPreview = cost * (1 + tax / 100);
+  const priceBeforeCommissionPreview = costWithTaxPreview * (1 + margin / 100);
+  const commissionAmountPreview = priceBeforeCommissionPreview * (commission / 100);
 
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6 bg-[#F8FAFC] min-h-full font-sans text-slate-900">
@@ -377,10 +463,12 @@ export const ProductFormPage = () => {
             onDescriptionChange={(val) => setFormData((prev: any) => ({ ...prev, description: val }))}
             specs={technicalSpecs}
             onSpecsChange={setTechnicalSpecs}
+            categoryAttributes={categoryAttributes}
+            isLoadingAttributes={isLoadingAttributes}
           />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-slate-100 pt-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 border-t border-slate-100 pt-6">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
               Costo Compra ($) *
@@ -403,7 +491,7 @@ export const ProductFormPage = () => {
           </div>
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              IVA (%) *
+              Impuestos / IVA (%) *
             </label>
             <div className="relative">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
@@ -441,21 +529,46 @@ export const ProductFormPage = () => {
               />
             </div>
           </div>
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Comisión Vendedor (%) *
+            </label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
+                <Percent className="w-4 h-4" />
+              </span>
+              <input
+                type="number"
+                name="commission_rate"
+                step="0.1"
+                min="0"
+                value={formData.commission_rate}
+                onChange={handleChange}
+                required
+                className="mt-1 block w-full pl-9 pr-3 border border-slate-200 rounded-xl p-3 bg-white text-slate-900 focus:ring-2 focus:ring-[#5B50D6]/20 focus:border-[#5B50D6] transition-colors text-sm shadow-sm font-mono"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="bg-[#5B50D6]/5 border border-[#5B50D6]/20 p-5 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
+          <div className="space-y-1">
             <label
               htmlFor="final_price_input"
               className="block text-sm text-[#5B50D6] font-bold cursor-pointer"
             >
               Precio Base / Final ($)
             </label>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Costo con IVA: <span className="font-mono font-semibold text-slate-700">${costWithVatPreview.toFixed(2)}</span> — Podés editar este monto para recalcular el margen automáticamente.
+            <p className="text-xs text-slate-500">
+              Costo con impuestos: <span className="font-mono font-semibold text-slate-700">${costWithTaxPreview.toFixed(2)}</span>
+              {' · '}Subtotal c/ margen: <span className="font-mono font-semibold text-slate-700">${priceBeforeCommissionPreview.toFixed(2)}</span>
+              {' · '}Comisión ({commission}%): <span className="font-mono font-semibold text-emerald-700">+${commissionAmountPreview.toFixed(2)}</span>
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Podés editar el monto final para recalcular el margen de ganancia automáticamente.
             </p>
           </div>
-          <div className="relative w-full sm:w-52">
+          <div className="relative w-full sm:w-52 shrink-0">
             <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#5B50D6] font-bold">
               <DollarSign className="w-5 h-5" />
             </span>
@@ -473,21 +586,6 @@ export const ProductFormPage = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 border-t border-slate-100 pt-6">
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              Comisión Vendedor (%) *
-            </label>
-            <input
-              type="number"
-              name="commission_rate"
-              step="1"
-              min="0"
-              value={formData.commission_rate}
-              onChange={handleChange}
-              required
-              className="mt-1 block w-full border border-slate-200 rounded-xl p-3 bg-white text-slate-900 focus:ring-2 focus:ring-[#5B50D6]/20 focus:border-[#5B50D6] transition-colors text-sm shadow-sm font-mono"
-            />
-          </div>
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
               Stock Físico

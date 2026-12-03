@@ -1,5 +1,11 @@
 import { apiClient } from './apiClient';
-import type { CategoryTreeNode, CreateCategoryDTO, UpdateCategoryDTO } from '../types/category';
+import type {
+  CategoryAttribute,
+  CategoryAttributeInput,
+  CategoryTreeNode,
+  CreateCategoryDTO,
+  UpdateCategoryDTO,
+} from '../types/category';
 
 const BASE_PATH = 'categories';
 
@@ -8,6 +14,16 @@ export const CategoryService = {
     const query = includeInactive ? '?include_inactive=true' : '';
     const response = await apiClient.get(`${BASE_PATH}/tree${query}`);
     return response.data.data;
+  },
+
+  getAttributes: async (idOrSlug: string): Promise<CategoryAttribute[]> => {
+    const response = await apiClient.get(`${BASE_PATH}/${idOrSlug}/attributes`);
+    return response.data.attributes || [];
+  },
+
+  syncAttributes: async (id: string, attributes: CategoryAttributeInput[]): Promise<CategoryAttribute[]> => {
+    const response = await apiClient.put(`${BASE_PATH}/${id}/attributes`, { attributes });
+    return response.data.attributes || [];
   },
 
   create: async (data: CreateCategoryDTO): Promise<CategoryTreeNode> => {

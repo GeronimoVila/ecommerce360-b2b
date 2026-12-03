@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { CommissionService } from '../../../services/commission.service';
 import type { GroupedCommission, PayoutHistory } from '../../../types/commission';
 import { LiquidateModal } from './LiquidateModal';
@@ -13,6 +13,9 @@ import {
   ArrowUpDown,
   FilterX,
   AlertTriangle,
+  FileText,
+  ExternalLink,
+  Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -58,6 +61,10 @@ export const CommissionsPage: React.FC = () => {
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
   const [historySort, setHistorySort] = useState<HistorySortOption>('DATE_DESC');
 
+  const [uploadingPayoutId, setUploadingPayoutId] = useState<string | null>(null);
+  const [targetUploadPayoutId, setTargetUploadPayoutId] = useState<string | null>(null);
+  const historyFileInputRef = useRef<HTMLInputElement | null>(null);
+
   const loadData = async (tab: TabState) => {
     setIsLoading(true);
     setError(null);
@@ -80,21 +87,73 @@ export const CommissionsPage: React.FC = () => {
     loadData(activeTab);
   }, [activeTab]);
 
-const handleLiquidate = async (transactionRef: string) => {
-  if (!selectedGroup) return;
-  try {
-    await CommissionService.liquidate({
-      seller_id: selectedGroup.seller_id,
-      transaction_ref: transactionRef,
-      commission_ids: selectedGroup.commission_ids,
-    });
-    setSelectedGroup(null);
-    await loadData('PENDING');
-    toast.success('Pago registrado con éxito.');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || 'Fallo al liquidar.');
-  }
-};
+  const handleLiquidate = async (transactionRef: string, pdfFile: File | null) => {
+    if (!selectedGroup) return;
+    try {
+      const res = await CommissionService.liquidate({
+        seller_id: selectedGroup.seller_id,
+        transaction_ref: transactionRef,
+        commission_ids: selectedGroup.commission_ids,
+      });
+
+      const createdPayoutId = res?.payout_id || res?.data?.id;
+
+      if (pdfFile && createdPayoutId) {
+        try {
+          await CommissionService.uploadDocument(createdPayoutId, pdfFile);
+        } catch (uploadErr: any) {
+          toast.warning(
+            uploadErr?.response?.data?.error ||
+              'La liquidación se registró, pero no se pudo subir el PDF. Podés adjuntarlo desde el historial.'
+          );
+          setSelectedGroup(null);
+          await loadData('PENDING');
+          return;
+        }
+      }
+
+      setSelectedGroup(null);
+      await loadData('PENDING');
+      toast.success('Pago registrado con éxito.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Fallo al liquidar.');
+    }
+  };
+
+  const handleTriggerHistoryUpload = (payoutId: string) => {
+    setTargetUploadPayoutId(payoutId);
+    if (historyFileInputRef.current) {
+      historyFileInputRef.current.value = '';
+      historyFileInputRef.current.click();
+    }
+  };
+
+  const handleHistoryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const payoutId = targetUploadPayoutId;
+    if (!file || !payoutId) return;
+
+    if (file.type !== 'application/pdf') {
+      toast.error('Solo se admiten archivos PDF.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('El archivo PDF no debe superar los 10 MB.');
+      return;
+    }
+
+    setUploadingPayoutId(payoutId);
+    try {
+      await CommissionService.uploadDocument(payoutId, file);
+      toast.success('Comprobante PDF adjuntado correctamente.');
+      await loadData('HISTORY');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Error al subir el comprobante PDF.');
+    } finally {
+      setUploadingPayoutId(null);
+      setTargetUploadPayoutId(null);
+    }
+  };
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -480,12 +539,20 @@ const handleLiquidate = async (transactionRef: string) => {
           </div>
         ) : (
           <div className="overflow-x-auto">
+            <input
+              ref={historyFileInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="hidden"
+              onChange={handleHistoryFileChange}
+            />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/70 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   <th className="py-4 px-6">Fecha</th>
                   <th className="py-4 px-6">Vendedor</th>
                   <th className="py-4 px-6">Referencia (TXN)</th>
+                  <th className="py-4 px-6">Comprobante PDF</th>
                   <th className="py-4 px-6 text-right">Monto</th>
                   <th className="py-4 px-6 text-center">Estado</th>
                 </tr>
@@ -493,13 +560,13 @@ const handleLiquidate = async (transactionRef: string) => {
               <tbody className="divide-y divide-slate-100">
                 {payouts.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-slate-400 font-medium text-sm">
+                    <td colSpan={6} className="py-12 text-center text-slate-400 font-medium text-sm">
                       No hay historial de transferencias.
                     </td>
                   </tr>
                 ) : filteredPayouts.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center">
+                    <td colSpan={6} className="py-12 text-center">
                       <div className="flex flex-col items-center gap-2 text-slate-500">
                         <FilterX className="w-8 h-8 text-slate-300" />
                         <p className="text-sm font-bold text-slate-700">
@@ -530,6 +597,41 @@ const handleLiquidate = async (transactionRef: string) => {
                         <span className="text-xs font-mono font-semibold text-slate-700 bg-slate-50 px-2.5 py-1 rounded-md border border-slate-200">
                           {payout.transaction_ref}
                         </span>
+                      </td>
+                      <td className="py-4 px-6">
+                        {payout.document_url ? (
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={payout.document_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#5B50D6] border border-indigo-200 text-xs font-bold transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              Ver PDF
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <button
+                              type="button"
+                              disabled={uploadingPayoutId === payout.id}
+                              onClick={() => handleTriggerHistoryUpload(payout.id)}
+                              title="Reemplazar PDF"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-50"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={uploadingPayoutId === payout.id}
+                            onClick={() => handleTriggerHistoryUpload(payout.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors disabled:opacity-50"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {uploadingPayoutId === payout.id ? 'Subiendo...' : 'Adjuntar PDF'}
+                          </button>
+                        )}
                       </td>
                       <td className="py-4 px-6 text-right">
                         <span className="text-sm font-extrabold text-slate-900 font-mono">

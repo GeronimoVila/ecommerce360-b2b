@@ -1,14 +1,14 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Outlet, useNavigate, NavLink } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, Outlet, useNavigate, NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Package, Truck, Sliders, Wallet, Users, 
   FilePlus, User, LogOut, Menu, X, Layers,
   FolderTree, ShoppingBag,
-  Sparkles
+  Sparkles, MapPin, Clock
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { apiClient } from '../../services/apiClient';
+import { SettingsService, type SellerScheduleEvaluation } from '../../services/settings.service';
 import { NotificationBell } from './NotificationBell';
 
 export const PortalLayout = () => {
@@ -16,6 +16,34 @@ export const PortalLayout = () => {
   const navigate = useNavigate();
   
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [scheduleEval, setScheduleEval] = useState<SellerScheduleEvaluation | null>(null);
+
+  useEffect(() => {
+    if (user?.role !== 'SELLER') {
+      setScheduleEval(null);
+      return;
+    }
+
+    let isMounted = true;
+    const checkSchedule = () => {
+      SettingsService.getSellerSchedule()
+        .then((res) => {
+          if (isMounted) setScheduleEval(res);
+        })
+        .catch(() => {});
+    };
+
+    checkSchedule();
+    const interval = setInterval(checkSchedule, 60_000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [user?.role]);
+
+  const isSellerOutOfSchedule = Boolean(
+    user?.role === 'SELLER' && scheduleEval && !scheduleEval.is_allowed_now
+  );
 
   const handleLogout = async () => {
     try {
@@ -77,7 +105,7 @@ export const PortalLayout = () => {
       >
         <div className="relative border-b border-slate-800/60">
           <Link
-            to="/admin/dashboard"
+            to={dashboardRoute}
             onClick={closeMenu}
             className="flex flex-col items-center justify-center pt-5 pb-3 px-4 group"
           >
@@ -90,7 +118,7 @@ export const PortalLayout = () => {
 
           <div className="px-4 py-1.5 bg-slate-900/90 border-t border-slate-800/80 text-center">
             <span className="text-[11px] text-slate-300 font-bold uppercase tracking-widest">
-              Panel Administrador
+              {headerPortalTitle}
             </span>
           </div>
 
@@ -108,14 +136,34 @@ export const PortalLayout = () => {
           
           {user?.role === 'SELLER' && (
             <div className="mb-6 px-1">
-              <NavLink
-                to="/portal/presupuestos/nuevo"
-                onClick={closeMenu}
-                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all text-sm"
-              >
-                <FilePlus className="w-4 h-4" />
-                <span>Nuevo Pedido</span>
-              </NavLink>
+              {isSellerOutOfSchedule ? (
+                <div
+                  title={
+                    scheduleEval?.reason ||
+                    'Fuera de horario operativo para crear nuevos pedidos'
+                  }
+                  className="w-full bg-slate-800/80 text-slate-400 border border-slate-700/80 font-semibold py-3 px-4 rounded-xl flex flex-col items-center justify-center gap-1 text-center cursor-not-allowed select-none"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-400">
+                    <Clock className="w-4 h-4" />
+                    <span>Fuera de Horario</span>
+                  </div>
+                  {scheduleEval?.config && (
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {scheduleEval.config.start_time} a {scheduleEval.config.end_time} hs
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <NavLink
+                  to="/portal/presupuestos/nuevo"
+                  onClick={closeMenu}
+                  className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all text-sm"
+                >
+                  <FilePlus className="w-4 h-4" />
+                  <span>Nuevo Pedido</span>
+                </NavLink>
+              )}
             </div>
           )}
 
@@ -135,22 +183,20 @@ export const PortalLayout = () => {
           </NavLink>
 
           {user?.role === 'SELLER' && (
-            <div className="mb-6 px-1">
-              <NavLink
-                to="/portal/sales"
-                onClick={closeMenu}
-                className={({ isActive }) =>
-                  `flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                    isActive
-                      ? 'bg-indigo-600 text-white font-semibold shadow-md shadow-indigo-600/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                  }`
-                }
-              >
-                <ShoppingBag className="w-5 h-5" />
-                <span>Mis Ventas</span>
-              </NavLink>
-            </div>
+            <NavLink
+              to="/portal/sales"
+              onClick={closeMenu}
+              className={({ isActive }) =>
+                `flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                  isActive
+                    ? 'bg-indigo-600 text-white font-semibold shadow-md shadow-indigo-600/30'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                }`
+              }
+            >
+              <ShoppingBag className="w-5 h-5" />
+              <span>Mis Ventas</span>
+            </NavLink>
           )}
 
           {user?.role === 'ADMIN' && (
@@ -185,6 +231,21 @@ export const PortalLayout = () => {
                 <span>Ventas</span>
               </NavLink>
 
+              <NavLink 
+                to="/admin/shipments"
+                onClick={closeMenu}
+                className={({ isActive }) => 
+                  `flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                    isActive 
+                      ? 'bg-indigo-600 text-white font-semibold shadow-md shadow-indigo-600/30' 
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                  }`
+                }
+              >
+                <MapPin className="w-5 h-5" />
+                <span>Envíos</span>
+              </NavLink>
+
               <NavLink
                 to="/admin/categories"
                 onClick={closeMenu}
@@ -201,7 +262,7 @@ export const PortalLayout = () => {
               </NavLink>
 
               <NavLink 
-                to="/admin/inventory/restock"
+                to="/admin/suppliers"
                 onClick={closeMenu}
                 className={({ isActive }) => 
                   `flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium transition-all ${

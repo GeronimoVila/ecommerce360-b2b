@@ -30,6 +30,15 @@ export interface FeaturedProductSummary {
   images?: Array<{ url: string }>;
 }
 
+export interface ShippingScheduleConfig {
+  working_days: string;
+  start_hour: string;
+  end_hour: string;
+  time_slots: string[];
+  operational_note: string;
+  updated_at?: string;
+}
+
 export const StorefrontService = {
   getConfig: async (): Promise<{
     banners: StorefrontBanner[];
@@ -81,5 +90,24 @@ export const StorefrontService = {
       product_ids: productIds,
     });
     return data;
+  },
+
+  getShippingScheduleConfig: async (): Promise<ShippingScheduleConfig> => {
+    const { data } = await apiClient.get<{
+      success: boolean;
+      config: ShippingScheduleConfig;
+    }>('storefront/shipping-schedule');
+    return data.config;
+  },
+
+  updateShippingScheduleConfig: async (
+    payload: Omit<ShippingScheduleConfig, 'updated_at'>
+  ): Promise<ShippingScheduleConfig> => {
+    const { data } = await apiClient.put<{
+      success: boolean;
+      message: string;
+      config: ShippingScheduleConfig;
+    }>('storefront/shipping-schedule', payload);
+    return data.config;
   },
 };

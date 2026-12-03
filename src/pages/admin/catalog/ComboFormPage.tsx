@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Layers, Plus, Trash2, Box, AlertCircle, DollarSign, BarChart3 } from 'lucide-react';
 import { ProductService } from '../../../services/product.service';
+import { CategoryService } from '../../../services/category.service';
 import { MediaService } from '../../../services/media.service';
 import { CategoryCascader } from '../../../components/admin/catalog/CategoryCascader';
 import { ProductImageUploader } from '../../../components/admin/catalog/ProductImageUploader';
 import { ProductSpecsEditor } from '../../../components/admin/catalog/ProductSpecsEditor';
 import type { Product, ProductImage, TechnicalSpecItem } from '../../../types/product';
+import type { CategoryAttribute } from '../../../types/category';
 import { toast } from 'sonner';
 
 interface FieldErrors {
@@ -25,6 +27,13 @@ const computeComboMarginFromPrice = (referenceTotal: number, finalPrice: number)
   const rawMargin = (finalPrice / referenceTotal - 1) * 100;
   return Number(rawMargin.toFixed(4));
 };
+
+const normalize = (v?: string) =>
+  String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 
 export const ComboFormPage = () => {
   const navigate = useNavigate();
@@ -48,6 +57,9 @@ export const ComboFormPage = () => {
   });
 
   const [technicalSpecs, setTechnicalSpecs] = useState<TechnicalSpecItem[]>([]);
+  const [categoryAttributes, setCategoryAttributes] = useState<CategoryAttribute[]>([]);
+  const [isLoadingAttributes, setIsLoadingAttributes] = useState(false);
+
   const [profitMarginInput, setProfitMarginInput] = useState<number | ''>(0);
   const [lastEditedPricingField, setLastEditedPricingField] = useState<'price' | 'margin'>('price');
 
@@ -116,6 +128,31 @@ export const ComboFormPage = () => {
 
     initForm();
   }, [id, isEditMode, navigate]);
+
+  useEffect(() => {
+    const catId = formData.category_id;
+    if (!catId) {
+      setCategoryAttributes([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingAttributes(true);
+    CategoryService.getAttributes(catId)
+      .then((attrs) => {
+        if (!cancelled) setCategoryAttributes(attrs);
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryAttributes([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAttributes(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.category_id]);
 
   const totalRetailValue = parts.reduce((acc, part) => {
     const product = availableProducts.find((p) => p.sku === part.sku);
@@ -243,6 +280,22 @@ export const ComboFormPage = () => {
       errors.general = 'La comisión de vendedor no puede ser negativa.';
     }
 
+    if (!errors.general) {
+      for (const attr of categoryAttributes) {
+        if (!attr.is_required) continue;
+        const matched = technicalSpecs.find(
+          (s) =>
+            (s.attr_key && normalize(s.attr_key) === normalize(attr.key)) ||
+            normalize(s.key) === normalize(attr.name) ||
+            normalize(s.key) === normalize(attr.key)
+        );
+        if (!matched || !matched.value.trim()) {
+          errors.general = `El atributo "${attr.name}" es obligatorio para la categoría seleccionada.`;
+          break;
+        }
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
@@ -256,7 +309,11 @@ export const ComboFormPage = () => {
       name: formData.name.trim(),
       description: formData.description.trim() || null,
       technical_specs: technicalSpecs
-        .map((s) => ({ key: s.key.trim(), value: s.value.trim() }))
+        .map((s) => ({
+          key: s.key.trim(),
+          ...(s.attr_key ? { attr_key: s.attr_key.trim() } : {}),
+          value: s.value.trim(),
+        }))
         .filter((s) => s.key && s.value),
       category_id: formData.category_id,
       base_price: Number(formData.base_price),
@@ -424,6 +481,8 @@ export const ComboFormPage = () => {
               onDescriptionChange={(val) => setFormData((prev) => ({ ...prev, description: val }))}
               specs={technicalSpecs}
               onSpecsChange={setTechnicalSpecs}
+              categoryAttributes={categoryAttributes}
+              isLoadingAttributes={isLoadingAttributes}
             />
           </div>
         </div>

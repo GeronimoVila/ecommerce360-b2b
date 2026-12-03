@@ -8,6 +8,7 @@ export interface ProductImage {
 
 export interface TechnicalSpecItem {
   key: string;
+  attr_key?: string;
   value: string;
 }
 

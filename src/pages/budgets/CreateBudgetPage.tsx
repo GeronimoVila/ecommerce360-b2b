@@ -3,6 +3,8 @@ import { ProductService } from '../../services/product.service';
 import { BudgetService } from '../../services/budget.service';
 import { PaymentRuleService, type PaymentRule } from '../../services/payment-rule.service';
 import { UserService, type CustomerLookupResult } from '../../services/user.service';
+import { SettingsService, type SellerScheduleEvaluation } from '../../services/settings.service';
+import { useAuthStore } from '../../store/authStore';
 import type { Product } from '../../types/product';
 import {
   Calculator,
@@ -18,6 +20,7 @@ import {
   Ban,
   X,
   Loader2,
+  Clock,
 } from 'lucide-react';
 
 interface CartItem {
@@ -80,6 +83,10 @@ function resolveApplicableRule(
 }
 
 export const CreateBudgetPage = () => {
+  const { user } = useAuthStore();
+  const isSeller = user?.role === 'SELLER';
+
+  const [scheduleEval, setScheduleEval] = useState<SellerScheduleEvaluation | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [paymentRules, setPaymentRules] = useState<PaymentRule[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
@@ -108,12 +115,15 @@ export const CreateBudgetPage = () => {
 
   const B2C_URL = import.meta.env.VITE_B2C_URL || 'http://localhost:3000';
 
+  const isOutOfSchedule = Boolean(isSeller && scheduleEval && !scheduleEval.is_allowed_now);
+
   useEffect(() => {
     Promise.all([
       ProductService.getPosCatalog('simple'),
       PaymentRuleService.getAll().catch(() => [] as PaymentRule[]),
+      SettingsService.getSellerSchedule().catch(() => null),
     ])
-      .then(([res, rules]: [any, PaymentRule[]]) => {
+      .then(([res, rules, sched]: [any, PaymentRule[], SellerScheduleEvaluation | null]) => {
         let extractedProducts: Product[] = [];
 
         if (Array.isArray(res)) {
@@ -129,6 +139,7 @@ export const CreateBudgetPage = () => {
 
         setProducts(extractedProducts.filter((p) => p && p.is_active));
         setPaymentRules(Array.isArray(rules) ? rules.filter((r) => r.is_active) : []);
+        setScheduleEval(sched);
       })
       .catch((err) => {
         console.error('[POS] Error cargando catálogo de productos:', err);
@@ -329,6 +340,14 @@ export const CreateBudgetPage = () => {
   const handleCreateBudget = async () => {
     setErrorMsg(null);
 
+    if (isOutOfSchedule) {
+      setErrorMsg(
+        scheduleEval?.reason ||
+          'Fuera de horario operativo para vendedores. No es posible generar nuevos pedidos.'
+      );
+      return;
+    }
+
     if (cart.length === 0) {
       setErrorMsg('Debes agregar al menos un producto al presupuesto.');
       return;
@@ -365,6 +384,11 @@ export const CreateBudgetPage = () => {
     } catch (error: any) {
       console.error('[POS Budget] Error:', error);
       const apiErr = error.response?.data?.details || error.response?.data?.error;
+      if (error.response?.data?.code === 'SELLER_OUT_OF_SCHEDULE') {
+        SettingsService.getSellerSchedule()
+          .then((fresh) => setScheduleEval(fresh))
+          .catch(() => {});
+      }
       setErrorMsg(apiErr || 'Error al generar el presupuesto.');
     } finally {
       setIsSubmitting(false);
@@ -394,6 +418,26 @@ export const CreateBudgetPage = () => {
           </div>
         </div>
       </div>
+
+      {isOutOfSchedule && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-300 text-amber-950 px-5 py-4 rounded-2xl flex items-start gap-3.5 shadow-sm"
+        >
+          <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-extrabold text-amber-900">
+              Carga de nuevos pedidos deshabilitada fuera de horario
+            </p>
+            <p className="text-xs text-amber-800 leading-relaxed">
+              {scheduleEval?.reason ||
+                'La creación de nuevos pedidos está restringida al horario operativo configurado por el administrador.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div
@@ -781,10 +825,14 @@ export const CreateBudgetPage = () => {
               <button
                 type="button"
                 onClick={handleCreateBudget}
-                disabled={cart.length === 0 || isSubmitting || stockIssues.length > 0}
+                disabled={isOutOfSchedule || cart.length === 0 || isSubmitting || stockIssues.length > 0}
                 className="w-full bg-[#5B50D6] text-white py-3.5 rounded-xl font-bold shadow-sm shadow-indigo-600/25 hover:bg-indigo-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 text-sm"
               >
-                {isSubmitting ? (
+                {isOutOfSchedule ? (
+                  <>
+                    <Clock className="w-4 h-4" /> Fuera de Horario Operativo
+                  </>
+                ) : isSubmitting ? (
                   'Procesando...'
                 ) : (
                   <>

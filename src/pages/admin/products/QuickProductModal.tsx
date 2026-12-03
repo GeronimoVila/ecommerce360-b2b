@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, PackagePlus, AlertCircle } from 'lucide-react';
 import { ProductService } from '../../../services/product.service';
+import { CategoryService } from '../../../services/category.service';
 import { CategoryCascader } from '../../../components/admin/catalog/CategoryCascader';
 import type { Product } from '../../../types/product';
+import type { CategoryAttribute } from '../../../types/category';
 
 interface QuickProductModalProps {
   isOpen: boolean;
@@ -27,9 +29,35 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
     commission_rate: 5,
   });
 
+  const [categoryAttributes, setCategoryAttributes] = useState<CategoryAttribute[]>([]);
+  const [attributeValues, setAttributeValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [isCategoryLeaf, setIsCategoryLeaf] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!formData.category_id) {
+      setCategoryAttributes([]);
+      setAttributeValues({});
+      return;
+    }
+
+    let cancelled = false;
+    CategoryService.getAttributes(formData.category_id)
+      .then((attrs) => {
+        if (!cancelled) {
+          setCategoryAttributes(attrs);
+          setAttributeValues({});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryAttributes([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.category_id]);
 
   if (!isOpen) return null;
 
@@ -46,6 +74,15 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
     }));
   };
 
+  const previewFinalPrice =
+    Math.round(
+      (Number(formData.purchase_cost) || 0) *
+        (1 + (Number(formData.vat_rate) || 0) / 100) *
+        (1 + (Number(formData.profit_margin) || 0) / 100) *
+        (1 + (Number(formData.commission_rate) || 0) / 100) *
+        100
+    ) / 100;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.category_id || !isCategoryLeaf) {
@@ -53,14 +90,30 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
       return;
     }
 
+    for (const attr of categoryAttributes) {
+      if (attr.is_required && !(attributeValues[attr.key] || '').trim()) {
+        setFieldErrors({ general: `El atributo "${attr.name}" es obligatorio para esta categoría.` });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setFieldErrors({});
+
+    const technicalSpecs = categoryAttributes
+      .map((attr) => ({
+        key: attr.name,
+        attr_key: attr.key,
+        value: (attributeValues[attr.key] || '').trim(),
+      }))
+      .filter((item) => item.value.length > 0);
 
     try {
       const payload = {
         ...formData,
         sku: formData.sku.trim().toUpperCase(),
         name: formData.name.trim(),
+        technical_specs: technicalSpecs,
         purchase_cost: Number(formData.purchase_cost),
         vat_rate: Number(formData.vat_rate),
         profit_margin: Number(formData.profit_margin),
@@ -79,6 +132,7 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
         profit_margin: 30,
         commission_rate: 5,
       });
+      setAttributeValues({});
       setFieldErrors({});
       setIsCategoryLeaf(false);
     } catch (error: any) {
@@ -99,8 +153,8 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm font-sans">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-[#5B50D6] flex items-center justify-center">
               <PackagePlus className="w-4 h-4" />
@@ -115,7 +169,7 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {fieldErrors.general && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2 text-rose-700 text-xs font-semibold">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -179,6 +233,66 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
             />
           </div>
 
+          {categoryAttributes.length > 0 && (
+            <div className="border-t border-slate-100 pt-3 space-y-2.5">
+              <p className="text-[11px] font-bold text-[#5B50D6] uppercase tracking-wider">
+                Atributos de la Categoría
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {categoryAttributes.map((attr) => (
+                  <div key={attr.key} className="col-span-2 sm:col-span-1">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {attr.name}
+                      {attr.unit ? ` (${attr.unit})` : ''}
+                      {attr.is_required && <span className="text-rose-600 ml-0.5">*</span>}
+                    </label>
+                    {attr.data_type === 'SELECT' && attr.options.length > 0 ? (
+                      <select
+                        value={attributeValues[attr.key] || ''}
+                        required={attr.is_required}
+                        onChange={(e) =>
+                          setAttributeValues((prev) => ({ ...prev, [attr.key]: e.target.value }))
+                        }
+                        className="w-full border border-slate-200 rounded-xl p-2 text-sm bg-white text-slate-900"
+                      >
+                        <option value="">Seleccionar...</option>
+                        {attr.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : attr.data_type === 'BOOLEAN' ? (
+                      <select
+                        value={attributeValues[attr.key] || ''}
+                        required={attr.is_required}
+                        onChange={(e) =>
+                          setAttributeValues((prev) => ({ ...prev, [attr.key]: e.target.value }))
+                        }
+                        className="w-full border border-slate-200 rounded-xl p-2 text-sm bg-white text-slate-900"
+                      >
+                        <option value="">Sin especificar</option>
+                        <option value="Sí">Sí</option>
+                        <option value="No">No</option>
+                      </select>
+                    ) : (
+                      <input
+                        type={attr.data_type === 'NUMBER' ? 'number' : 'text'}
+                        step="any"
+                        value={attributeValues[attr.key] || ''}
+                        required={attr.is_required}
+                        onChange={(e) =>
+                          setAttributeValues((prev) => ({ ...prev, [attr.key]: e.target.value }))
+                        }
+                        className="w-full border border-slate-200 rounded-xl p-2 text-sm bg-white text-slate-900"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-3">
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -197,7 +311,7 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
             </div>
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                IVA (%) *
+                Impuestos / IVA (%) *
               </label>
               <input
                 type="number"
@@ -240,6 +354,15 @@ export const QuickProductModal = ({ isOpen, onClose, onSuccess }: QuickProductMo
                 className="w-full border border-slate-200 rounded-xl p-2.5 text-sm bg-white text-slate-900 focus:ring-2 focus:ring-[#5B50D6]/20 focus:border-[#5B50D6] shadow-sm font-mono"
               />
             </div>
+          </div>
+
+          <div className="bg-[#5B50D6]/5 border border-[#5B50D6]/20 rounded-xl px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs font-bold text-[#5B50D6]">
+              Precio Final calculado (c/ impuestos, margen y comisión)
+            </span>
+            <span className="text-base font-extrabold text-[#5B50D6] font-mono">
+              ${previewFinalPrice.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
           </div>
 
           <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-100">

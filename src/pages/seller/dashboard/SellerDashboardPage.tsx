@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../../../services/apiClient';
 import { useAuthStore } from '../../../store/authStore';
+import { SettingsService, type SellerScheduleEvaluation } from '../../../services/settings.service';
 import { 
   Wallet, Mail, Hourglass, CheckCircle2, 
-  CalendarX, Star, AlertCircle, Eye, Filter
+  CalendarX, Star, AlertCircle, Eye, Filter, Clock
 } from 'lucide-react';
 
 interface DashboardData {
@@ -36,16 +37,14 @@ interface SaleDTO {
   customer_id: string | null;
 }
 
-
-
 export default function SellerDashboardPage() {
   useAuthStore();
 
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [sales, setSales] = useState<SaleDTO[]>([]);
+  const [scheduleEval, setScheduleEval] = useState<SellerScheduleEvaluation | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [] = useState(false);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -53,20 +52,15 @@ export default function SellerDashboardPage() {
         setLoading(true);
         setApiError(null);
 
-        console.log("🔍 [Frontend] Consolidando dashboard con endpoint unificado...");
-
-        const [dashboardRes, salesRes] = await Promise.all([
+        const [dashboardRes, salesRes, scheduleRes] = await Promise.all([
           apiClient.get('dashboard/seller/me'),
-          apiClient.get('orders/my-sales').catch(() => ({ data: [] }))
+          apiClient.get('orders/my-sales').catch(() => ({ data: [] })),
+          SettingsService.getSellerSchedule().catch(() => null),
         ]);
-        console.log("📊 [Frontend] Datos recibidos:", {
-          dashboard: dashboardRes.data,
-          sales: salesRes.data
-        });
 
         setDashboardData(dashboardRes.data);
         setSales(salesRes.data.data || salesRes.data || []);
-
+        setScheduleEval(scheduleRes);
       } catch (error: any) {
         console.error("❌ [Frontend] Error crítico al cargar dashboard del Vendedor:", error);
         setApiError(error?.response?.data?.error || error.message || "Error desconocido al conectar con el servidor.");
@@ -93,6 +87,7 @@ export default function SellerDashboardPage() {
     emitidos: 0, pendientes: 0, cerrados: 0, vencidos: 0, win_rate: 0
   };
   const urgentActions = dashboardData?.urgent_actions || [];
+  const isOutOfSchedule = Boolean(scheduleEval && !scheduleEval.is_allowed_now);
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 bg-[#F8FAFC] min-h-screen font-sans text-slate-900">
@@ -101,6 +96,26 @@ export default function SellerDashboardPage() {
         <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Mi Panel de Ventas</h1>
         <p className="text-sm text-slate-500 mt-1">Monitoreo en tiempo real de comisiones, cotizaciones activas y seguimiento comercial.</p>
       </div>
+
+      {isOutOfSchedule && (
+        <div
+          role="status"
+          className="bg-amber-50 border border-amber-300 text-amber-950 px-5 py-4 rounded-2xl flex items-start gap-3.5 shadow-sm"
+        >
+          <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-extrabold text-amber-900">
+              Modo solo lectura · Fuera de horario operativo
+            </p>
+            <p className="text-xs text-amber-800 leading-relaxed">
+              {scheduleEval?.reason ||
+                'Podés consultar tus ventas, presupuestos y comisiones con normalidad, pero la creación de nuevos pedidos se habilitará dentro del horario operativo.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {apiError && (
         <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm font-semibold flex items-center gap-2">
