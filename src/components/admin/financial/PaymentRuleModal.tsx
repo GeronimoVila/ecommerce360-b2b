@@ -208,6 +208,7 @@ export const PaymentRuleModal = ({ isOpen, onClose, onSuccess, ruleToEdit }: Pay
                 <option value="MP">Mercado Pago (MP)</option>
                 <option value="MOBBEX">Mobbex</option>
                 <option value="TRANSFERENCIA">Transferencia</option>
+                <option value="CREDITO_CASA">Crédito de la Casa (Solo B2B)</option>
               </select>
             </div>
             <div>
@@ -218,7 +219,7 @@ export const PaymentRuleModal = ({ isOpen, onClose, onSuccess, ruleToEdit }: Pay
                 type="number"
                 name="installments"
                 min="1"
-                max="24"
+                max="36"
                 value={formData.installments}
                 onChange={handleChange}
                 disabled={!!ruleToEdit}
@@ -227,6 +228,12 @@ export const PaymentRuleModal = ({ isOpen, onClose, onSuccess, ruleToEdit }: Pay
               />
             </div>
           </div>
+
+          {formData.payment_method === 'CREDITO_CASA' && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 font-medium">
+              <strong>Exclusivo Ventas Asistidas:</strong> Los planes de Crédito de la Casa nunca se muestran en la tienda pública B2C. Solo un vendedor puede habilitarlos al cargar un pedido para un cliente registrado.
+            </div>
+          )}
 
           <div className="bg-indigo-50/50 p-4 rounded-xl border border-indigo-100/70">
             <label className="block text-xs font-bold text-[#5B50D6] mb-1">Coeficiente Financiero *</label>

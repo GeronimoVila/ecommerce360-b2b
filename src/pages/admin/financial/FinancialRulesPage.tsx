@@ -8,6 +8,16 @@ import { CouponModal } from '../../../components/admin/financial/CouponModal';
 
 type ActiveTab = 'rules' | 'coupons';
 
+const PAYMENT_METHOD_BADGE: Record<string, { label: string; className: string }> = {
+  MP: { label: 'Mercado Pago (MP)', className: 'text-slate-900' },
+  MOBBEX: { label: 'Mobbex', className: 'text-slate-900' },
+  TRANSFERENCIA: { label: 'Transferencia', className: 'text-slate-900' },
+  CREDITO_CASA: {
+    label: 'Crédito de la Casa (B2B)',
+    className: 'bg-indigo-50 text-[#5B50D6] border border-indigo-200 px-2.5 py-1 rounded-lg',
+  },
+};
+
 export const FinancialRulesPage = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('rules');
 
@@ -144,7 +154,7 @@ export const FinancialRulesPage = () => {
             Reglas Comerciales y Pagos
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Administra coeficientes de financiación por medio de pago y cupones promocionales para el carrito B2C.
+            Administra coeficientes de financiación por medio de pago (incluyendo Crédito de la Casa B2B) y cupones promocionales.
           </p>
         </div>
 
@@ -227,6 +237,10 @@ export const FinancialRulesPage = () => {
                   {rules.map((rule) => {
                     const coeff = Number(rule.coefficient);
                     const pct = Math.round(Math.abs(1 - coeff) * 100);
+                    const methodBadge = PAYMENT_METHOD_BADGE[rule.payment_method] || {
+                      label: rule.payment_method,
+                      className: 'text-slate-900',
+                    };
 
                     return (
                       <tr
@@ -235,7 +249,9 @@ export const FinancialRulesPage = () => {
                           !rule.is_active ? 'opacity-60 bg-slate-50/40' : ''
                         }`}
                       >
-                        <td className="py-4 px-6 font-bold text-slate-900">{rule.payment_method}</td>
+                        <td className="py-4 px-6 font-bold">
+                          <span className={methodBadge.className}>{methodBadge.label}</span>
+                        </td>
                         <td className="py-4 px-6 font-semibold text-slate-700">
                           {rule.installments} {rule.installments === 1 ? 'pago' : 'cuotas'}
                         </td>

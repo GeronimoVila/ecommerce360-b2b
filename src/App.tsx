@@ -22,7 +22,8 @@ const CategoriesPage = lazy(() => import('./pages/admin/catalog/CategoriesPage')
 const SellerCommissionsPage = lazy(() => import('./pages/seller/commissions/SellerCommissionsPage'));
 const SalesManagementPage = lazy(() => import('./pages/orders/SalesManagementPage').then((m) => ({ default: m.SalesManagementPage })));
 const ShipmentsPage = lazy(() => import('./pages/admin/shipments/ShipmentsPage').then((m) => ({ default: m.ShipmentsPage })));
-const SuppliersManagementPage = lazy(() => import('./pages/admin/suppliers/SuppliersManagementPage').then((m) => ({ default: m.SuppliersManagementPage,})));
+const SuppliersManagementPage = lazy(() => import('./pages/admin/suppliers/SuppliersManagementPage').then((m) => ({ default: m.SuppliersManagementPage })));
+const HouseCreditsPage = lazy(() => import('./pages/admin/credits/HouseCreditsPage').then((m) => ({ default: m.HouseCreditsPage })));
 
 function App() {
   const { checkSession, isCheckingAuth } = useAuthStore();
@@ -63,6 +64,7 @@ function App() {
               <Route element={<PortalLayout />}>
                 <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
                 <Route path="/admin/sales" element={<SalesManagementPage />} />
+                <Route path="/admin/credits" element={<HouseCreditsPage />} />
                 <Route path="/admin/shipments" element={<ShipmentsPage />} />
                 <Route path="/admin/catalog" element={<CatalogPage />} />
                 <Route path="/admin/catalog/new" element={<ProductFormPage />} />
@@ -82,6 +84,7 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['SELLER']} />}>
               <Route element={<PortalLayout />}>
                 <Route path="/portal/sales" element={<SalesManagementPage />} />
+                <Route path="/portal/credits" element={<HouseCreditsPage />} />
                 <Route path="/portal/commissions" element={<SellerCommissionsPage />} />
               </Route>
             </Route>

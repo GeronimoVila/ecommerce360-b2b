@@ -1,8 +1,10 @@
 import { apiClient } from './apiClient';
 
+export type RulePaymentMethod = 'MP' | 'MOBBEX' | 'TRANSFERENCIA' | 'CREDITO_CASA';
+
 export interface PaymentRule {
   id: string;
-  payment_method: 'MP' | 'MOBBEX' | 'TRANSFERENCIA';
+  payment_method: RulePaymentMethod;
   installments: number;
   coefficient: number;
   is_global: boolean;
@@ -16,7 +18,7 @@ export interface PaymentRule {
 }
 
 export interface PaymentRulePayload {
-  payment_method: 'MP' | 'MOBBEX' | 'TRANSFERENCIA';
+  payment_method: RulePaymentMethod;
   installments: number;
   coefficient: number;
   is_global: boolean;

@@ -1,6 +1,6 @@
 export type OrderStatus = 'PENDING' | 'BUDGET' | 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCELED';
 export type OrderAttributionType = 'SELLER' | 'DIRECT';
-export type PaymentMethod = 'MP' | 'MOBBEX' | 'TRANSFERENCIA';
+export type PaymentMethod = 'MP' | 'MOBBEX' | 'TRANSFERENCIA' | 'CREDITO_CASA';
 
 export interface ManageableOrderItem {
   id: string;

@@ -82,6 +82,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   MP: 'Mercado Pago',
   MOBBEX: 'Mobbex',
   TRANSFERENCIA: 'Transferencia',
+  CREDITO_CASA: 'Crédito de la Casa',
 };
 
 const COMMISSION_STATUS_LABELS: Record<string, string> = {
