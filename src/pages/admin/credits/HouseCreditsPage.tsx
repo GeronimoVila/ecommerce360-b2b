@@ -15,11 +15,13 @@ import {
   ExternalLink,
   X,
   Upload,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CreditService } from '../../../services/credit.service';
 import type { CreditPlan, CreditPlanStatus, CreditInstallment, InstallmentStatus } from '../../../types/credit';
 import { useAuthStore } from '../../../store/authStore';
+import { printCreditReceiptTicket } from '../../../utils/printCreditReceiptTicket';
 
 const PLAN_STATUS_META: Record<
   CreditPlanStatus,
@@ -149,25 +151,106 @@ export const HouseCreditsPage = () => {
     setReceiptFile(null);
   };
 
+  const handlePrintInstallmentTicket = (
+    plan: CreditPlan,
+    installment: CreditInstallment,
+    overrides?: {
+      paidAmount?: number;
+      paidAt?: string;
+      collectionMethod?: string;
+      transactionRef?: string | null;
+      remainingBalance?: number;
+      remainingInstallmentsCount?: number;
+    }
+  ) => {
+    const unpaidAfter = plan.installments.filter(
+      (i) =>
+        i.id !== installment.id &&
+        (i.status === 'PENDING' || i.status === 'OVERDUE')
+    );
+
+    const calculatedRemainingBalance = unpaidAfter.reduce(
+      (acc, i) => acc + Number(i.amount),
+      0
+    );
+
+    printCreditReceiptTicket({
+      plan,
+      installment,
+      paidAmount:
+        overrides?.paidAmount ??
+        installment.paid_amount ??
+        installment.amount,
+      paidAt:
+        overrides?.paidAt ??
+        installment.paid_at ??
+        new Date().toISOString(),
+      collectionMethod:
+        overrides?.collectionMethod ??
+        installment.collection_method ??
+        'EFECTIVO',
+      transactionRef:
+        overrides?.transactionRef !== undefined
+          ? overrides.transactionRef
+          : installment.transaction_ref,
+      collectorName: user?.email || null,
+      remainingBalance:
+        overrides?.remainingBalance ??
+        Math.round(calculatedRemainingBalance * 100) / 100,
+      remainingInstallmentsCount:
+        overrides?.remainingInstallmentsCount ?? unpaidAfter.length,
+    });
+  };
+
   const handleConfirmCollection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!collectingModal) return;
+
+    const { plan, installment } = collectingModal;
+    const trimmedRef = transactionRef.trim() || undefined;
 
     setIsSubmittingCollection(true);
     try {
       let receiptUrl: string | undefined;
       if (receiptFile) {
-        receiptUrl = await CreditService.uploadReceiptPdf(collectingModal.installment.id, receiptFile);
+        receiptUrl = await CreditService.uploadReceiptPdf(installment.id, receiptFile);
       }
 
-      const res = await CreditService.payInstallment(collectingModal.installment.id, {
+      const res = await CreditService.payInstallment(installment.id, {
         collection_method: collectionMethod,
-        transaction_ref: transactionRef.trim() || undefined,
+        transaction_ref: trimmedRef,
         receipt_url: receiptUrl,
         notes: collectionNotes.trim() || undefined,
       });
 
       toast.success(res.message || 'Cuota cobrada con éxito.');
+
+      const updatedInstallment = res?.data?.installment;
+      const updatedPlanSummary = res?.data?.plan;
+
+      handlePrintInstallmentTicket(plan, installment, {
+        paidAmount:
+          updatedInstallment?.paid_amount != null
+            ? Number(updatedInstallment.paid_amount)
+            : installment.amount,
+        paidAt: updatedInstallment?.paid_at || new Date().toISOString(),
+        collectionMethod,
+        transactionRef: trimmedRef || null,
+        remainingBalance:
+          updatedPlanSummary?.pending_total != null
+            ? Number(updatedPlanSummary.pending_total)
+            : undefined,
+        remainingInstallmentsCount:
+          updatedPlanSummary?.installments_count != null &&
+          updatedPlanSummary?.paid_count != null
+            ? Math.max(
+                0,
+                Number(updatedPlanSummary.installments_count) -
+                  Number(updatedPlanSummary.paid_count)
+              )
+            : undefined,
+      });
+
       setCollectingModal(null);
       fetchPlans();
     } catch (error: any) {
@@ -373,7 +456,7 @@ export const HouseCreditsPage = () => {
                     <button
                       type="button"
                       onClick={() => toggleExpand(plan.id)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer"
                     >
                       <span>{isExpanded ? 'Ocultar Cuotas' : 'Ver Cuotas'}</span>
                       {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -477,9 +560,19 @@ export const HouseCreditsPage = () => {
                                       <XCircle className="w-3.5 h-3.5" /> Anulada
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
-                                      <CheckCircle2 className="w-3.5 h-3.5" /> Pagada
-                                    </span>
+                                    <div className="inline-flex items-center justify-end gap-2">
+                                      <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                                        <CheckCircle2 className="w-3.5 h-3.5" /> Pagada
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePrintInstallmentTicket(plan, inst)}
+                                        title="Imprimir ticket térmico 57mm"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[11px] transition-colors cursor-pointer"
+                                      >
+                                        <Printer className="w-3.5 h-3.5 text-[#5B50D6]" /> Ticket 57mm
+                                      </button>
+                                    </div>
                                   )}
                                 </td>
                               </tr>
